@@ -1,5 +1,5 @@
 // CUSTOM STRUCTURES MUST BE ADDED, WILL MODIFY CONTAINER INTERFACE
-#include "OrderBook.h"
+#include "team/OrderBook.h"
 #include <iostream>
 #include <string>
 #include <map>
@@ -22,7 +22,7 @@ template <typename K, typename V>
 using IndexMap = std::map<K, V>;
 
 template <typename T>
-using HistoryVector = std::vector<T>;
+using HistoryVector = team::DynArray<T>;
 
 // --------------------------------------------------
 // ORDER BOOK
@@ -381,7 +381,7 @@ std::vector<HistoryEntry> OrderBook::getHistory(const std::string& user, int n) 
 // TRADE HISTORY
 // --------------------------------------------------
 
-const std::vector<Trade>& OrderBook::getTradeLog() const {
+const HistoryVector<Trade>& OrderBook::getTradeLog() const {
     return tradeLog;
 }
 

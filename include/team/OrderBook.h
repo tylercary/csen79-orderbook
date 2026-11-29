@@ -6,6 +6,7 @@
 #include <list>
 #include <vector>
 #include <functional>
+#include "team/dyn_array.h"
 
 using Price = long long;
 using Quantity = long long;
@@ -56,7 +57,7 @@ template <typename K, typename V>
 using IndexMap = std::map<K, V>;
 
 template <typename T>
-using HistoryVector = std::vector<T>;
+using HistoryVector = team::DynArray<T>;
 
 class OrderBook {
 
@@ -110,7 +111,7 @@ public:
 
     std::vector<HistoryEntry> getHistory(const std::string& user, int n = -1) const;
 
-    const std::vector<Trade>& getTradeLog() const;
+    const HistoryVector<Trade>& getTradeLog() const;
 
     Statistics getStatistics() const;
 
