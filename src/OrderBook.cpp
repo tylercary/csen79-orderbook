@@ -4,6 +4,58 @@
 #include <vector>
 #include <algorithm>
 
+PriceLevelEntry* OrderBook::findPriceLevel(OrderBook::PriceTree* root, Price price) {
+    while (root != NULL) {
+        if (price < root->data().price) {
+            root = root->left();
+        }
+        else if (price > root->data().price) {
+            root = root->right();
+        }
+        else {
+            return &root->data();
+        }
+    }
+
+    return NULL;
+}
+
+
+// Highest price in BUY tree
+OrderBook::PriceTree* OrderBook::findBestBuy() {
+    if (buyOrders == NULL) return NULL;
+
+    OrderBook::PriceTree* current = buyOrders;
+
+    while (current->right() != NULL) {
+        current = current->right();
+    }
+
+    return current;
+}
+
+
+// Lowest price in SELL tree
+OrderBook::PriceTree* OrderBook::findBestSell() {
+    if (sellOrders == NULL) return NULL;
+
+    OrderBook::PriceTree* current = sellOrders;
+
+    while (current->left() != NULL) {
+        current = current->left();
+    }
+
+    return current;
+}
+
+
+// Destructor
+OrderBook::~OrderBook() {
+    tree_clear(buyOrders);
+    tree_clear(sellOrders);
+}
+
+
 // --------------------------------------------------
 // PRICE FORMATTING
 // --------------------------------------------------
@@ -12,6 +64,7 @@ std::string formatPrice(Price cents) {
     if (frac.size() < 2) frac = "0" + frac;
     return std::to_string(cents / 100) + "." + frac;
 }
+
 
 // --------------------------------------------------
 // HISTORY HELPER
@@ -29,48 +82,47 @@ void OrderBook::addHistory(const std::string& user, const std::string& descripti
 // ADD ORDER TO BOOK
 // --------------------------------------------------
 void OrderBook::restOrder(Order order) {
-    if (order.side == Side::BUY) {
-        auto& level = buyOrders[order.price];
-        level.push_back(order);
-        auto position = level.end();
-        --position;
-        orderIndex[order.id] = {
-            true,
-            order.price,
-            position
-        };
+
+    OrderBook::PriceTree*& root = (order.side == Side::BUY) ? buyOrders : sellOrders;
+
+    PriceLevelEntry* level = findPriceLevel(root, order.price);
+
+    if (level == nullptr) {
+        PriceLevelEntry newLevel(order.price);
+
+        root = avl_insert(root, newLevel);
+
+        level = findPriceLevel(root, order.price);
     }
-    else {
-        auto& level = sellOrders[order.price];
-        level.push_back(order);
-        auto position = level.end();
-        --position;
-        orderIndex[order.id] = {
-            false,
-            order.price,
-            position
-        };
-    }
+
+    level->orders->push_back(order);
+
+    auto position = level->orders->end();
+    --position;
+
+    orderIndex[order.id] = {
+        order.side == Side::BUY,
+        order.price,
+        position
+    };
 }
 
 // --------------------------------------------------
 // REMOVE COMPLETED ORDER
 // --------------------------------------------------
 void OrderBook::removeOrder(const std::string& id, const OrderLocation& location) {
-    if (location.isBuy) {
-        auto level = buyOrders.find(location.price);
-        if (level != buyOrders.end()) {
-            level->second.erase(location.position);
-            if (level->second.empty()) buyOrders.erase(level);
+    PriceTree*& root = location.isBuy ? buyOrders : sellOrders;
+
+    PriceLevelEntry* level = findPriceLevel(root, location.price);
+
+    if (level != nullptr) {
+        level->orders->erase(location.position);
+
+        if (level->orders->empty()) {
+            root = avl_remove(root, PriceLevelEntry(location.price));
         }
     }
-    else {
-        auto level = sellOrders.find(location.price);
-        if (level != sellOrders.end()) {
-            level->second.erase(location.position);
-            if (level->second.empty()) sellOrders.erase(level);
-        }
-    }
+
     orderIndex.erase(id);
 }
 
@@ -108,27 +160,31 @@ void OrderBook::recordTrade(const Order& incoming, const Order& resting, Quantit
 // MATCH BUY ORDER
 // --------------------------------------------------
 void OrderBook::matchBuy(Order& incoming) {
-    while (incoming.quantity > 0 &&
-            !sellOrders.empty()) {
-        auto level = sellOrders.begin();
-        Price bestPrice = level->first;
-        // Buy limit cannot pay more than its price.
-        if (incoming.side == Side::BUY &&
-            incoming.price > 0 &&
+
+    while (incoming.quantity > 0 && sellOrders != nullptr) {
+        PriceTree* level = findBestSell();
+        Price bestPrice = level->data().price;
+
+        // Enforce limit price.
+        if (incoming.price > 0 &&
             bestPrice > incoming.price) {
             break;
         }
-        auto& queue = level->second;
+
+        auto& queue = *level->data().orders;
+
         Order& resting = queue.front();
-        Quantity filled = std::min(incoming.quantity, resting.quantity);
+
+        Quantity filled = std::min(
+            incoming.quantity,
+            resting.quantity
+        );
+
         incoming.quantity -= filled;
         resting.quantity -= filled;
-        recordTrade(
-            incoming,
-            resting,
-            filled,
-            bestPrice
-        );
+
+        recordTrade(incoming, resting, filled,bestPrice);
+
         if (resting.quantity == 0) {
             std::string restingID = resting.id;
             OrderLocation location = orderIndex.at(restingID);
@@ -136,27 +192,36 @@ void OrderBook::matchBuy(Order& incoming) {
         }
     }
 }
-
 // --------------------------------------------------
 // MATCH SELL ORDER
 // --------------------------------------------------
 void OrderBook::matchSell(Order& incoming) {
-    while (incoming.quantity > 0 &&
-            !buyOrders.empty()) {
-        auto level = buyOrders.begin();
-        Price bestPrice = level->first;
-        // Sell limit cannot accept less than its price.
-        if (incoming.side == Side::SELL && incoming.price > 0 && bestPrice < incoming.price) break;
-        auto& queue = level->second;
+
+    while (incoming.quantity > 0 && buyOrders != nullptr) {
+
+        PriceTree* level = findBestBuy();
+
+        Price bestPrice = level->data().price;
+
+        // Enforce limit price.
+        if (incoming.price > 0 &&
+            bestPrice < incoming.price) {
+            break;
+        }
+
+        auto& queue = *level->data().orders;
+
         Order& resting = queue.front();
-        Quantity filled = std::min(incoming.quantity, resting.quantity);
+
+        Quantity filled = std::min(
+            incoming.quantity,
+            resting.quantity
+        );
+
         incoming.quantity -= filled;
         resting.quantity -= filled;
-        recordTrade(
-            incoming,
-            resting,
-            filled,
-            bestPrice
+
+        recordTrade(incoming, resting, filled, bestPrice
         );
 
         if (resting.quantity == 0) {
@@ -166,7 +231,6 @@ void OrderBook::matchSell(Order& incoming) {
         }
     }
 }
-
 // --------------------------------------------------
 // LIMIT ORDER
 // --------------------------------------------------
@@ -270,52 +334,53 @@ Quantity OrderBook::cancelOrder(const std::string& id) {
 // No sorting of the entire book is necessary.
 // --------------------------------------------------
 std::vector<PriceLevel> OrderBook::getBuyBook(int depth) const {
+
     std::vector<PriceLevel> result;
 
     if (depth <= 0) return result;
 
-    for (const auto& level : buyOrders) {
-
-        if ((int)result.size() >= depth) break;
-
+    inorder([&](const PriceLevelEntry& level) {
         Quantity total = 0;
-
-        for (const auto& order : level.second) {
+        for (const auto& order : *level.orders) {
             total += order.quantity;
         }
+        result.push_back({
+            level.price,
+            total,
+            (int)level.orders->size()
+        });
+    }, buyOrders);
+    std::reverse(result.begin(), result.end());
 
-        result.push_back({level.first, total, (int)level.second.size()});
+    if ((int)result.size() > depth) {
+        result.resize(depth);
     }
 
     return result;
 }
-
 std::vector<PriceLevel> OrderBook::getSellBook(int depth) const {
 
     std::vector<PriceLevel> result;
-
     if (depth <= 0) return result;
-
-    for (const auto& level : sellOrders) {
-
-        if ((int)result.size() >= depth) break;
-
+    inorder([&](const PriceLevelEntry& level) {
+        if ((int)result.size() >= depth) return;
         Quantity total = 0;
-
-        for (const auto& order : level.second) {
+        for (const auto& order : *level.orders) {
             total += order.quantity;
         }
-
         result.push_back({
-            level.first,
+            level.price,
             total,
-            (int)level.second.size()
+            (int)level.orders->size()
         });
+    }, sellOrders);
+
+    if ((int)result.size() > depth) {
+        result.resize(depth);
     }
 
     return result;
 }
-
 // --------------------------------------------------
 // USER HISTORY
 // --------------------------------------------------
@@ -368,11 +433,11 @@ void OrderBook::resetStatistics() {
 // --------------------------------------------------
 
 int OrderBook::getBuyOrderCount() const {
-    return (int)buyOrders.size();
+    return (int)tree_size(buyOrders);
 }
 
 int OrderBook::getSellOrderCount() const {
-    return (int)sellOrders.size();
+    return (int)tree_size(sellOrders);
 }
 
 int OrderBook::getRestingOrderCount() const {
