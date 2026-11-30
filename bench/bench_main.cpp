@@ -57,9 +57,19 @@ int main(int argc, char** argv) {
 
             double ns = kit::median_ns(
                 runs,
-                [&] { runner = std::make_unique<CommandRunner>(discard, true); },  // untimed: fresh app
+                [&] { runner = std::make_unique<CommandRunner>(discard, true, impl == "alt" ? Implementation::ALT : Implementation::MAIN); },  // untimed: fresh app
                 [&] { for (const auto& line : lines) runner->runLine(line); },      // timed: replay
-                [&] { total += runner->book().getTradeLog().stats(); });            // untimed: counters
+                [&] {
+                    total += runner->book().getTradeLog().stats();
+
+                    TreeCounters tc = runner->book().getTreeCounters();
+
+                    total.comparisons += tc.comparisons;
+                    total.visits += tc.elementsVisited;
+                    total.allocations += tc.allocations;
+                    total.extra["deallocations"] += tc.deallocations;
+                    total.extra["rotations"] += tc.rotations;
+                }
 
             // Store one run's worth of counters.
             kit::Counters perRun;
