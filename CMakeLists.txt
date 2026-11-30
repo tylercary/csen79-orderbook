@@ -53,3 +53,11 @@ add_test(NAME unit_tests COMMAND tests)
 
 # Benchmark harness: replays the workload files and writes results.csv.
 add_executable(bench bench/bench_main.cpp src/OrderBook.cpp src/CommandRunner.cpp)
+
+# Order list at each price level: dlist (default, hand-built DList) or queue (LinkedQueue).
+# Example: cmake -S . -B build-queue -DORDER_LIST=queue
+set(ORDER_LIST "dlist" CACHE STRING "Order list at each price level: dlist or queue")
+if(ORDER_LIST STREQUAL "queue")
+  target_compile_definitions(app PRIVATE ORDER_LIST_QUEUE)
+  target_compile_definitions(bench PRIVATE ORDER_LIST_QUEUE)
+endif()

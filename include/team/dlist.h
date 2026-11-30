@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #include "kit/counters.h"
@@ -32,7 +33,7 @@ public:
         Ptr operator->() const { return &node_->value; }
 
         Iter& operator++() {
-            KIT_COUNT(list_->stats_, visits);
+            KIT_COUNT(counters(), visits);
             node_ = node_->next;
             return *this;
         }
@@ -75,18 +76,17 @@ public:
         std::swap(head_, o.head_);
         std::swap(tail_, o.tail_);
         std::swap(size_, o.size_);
-        std::swap(stats_, o.stats_);
     }
 
     // Add to the back. O(1). Returns an iterator to the new element.
     iterator push_back(const T& value) {
         Node* n = new Node{value, tail_, nullptr};
-        KIT_COUNT(stats_, allocations);
+        KIT_COUNT(counters(), allocations);
         if (tail_) tail_->next = n;
         else head_ = n;
         tail_ = n;
         ++size_;
-        KIT_COUNT(stats_, moves);
+        KIT_COUNT(counters(), moves);
         return iterator(n, this);
     }
 
@@ -106,9 +106,9 @@ public:
         else head_ = n->next;
         if (n->next) n->next->prev = n->prev;
         else tail_ = n->prev;
-        KIT_COUNT(stats_, moves);
+        KIT_COUNT(counters(), moves);
         delete n;
-        KIT_COUNT_EXTRA(stats_, "deallocations");
+        KIT_COUNT_EXTRA(counters(), "deallocations");
         --size_;
         return iterator(next, this);
     }
@@ -145,15 +145,19 @@ public:
     const_iterator begin() const { return const_iterator(head_, this); }
     const_iterator end() const { return const_iterator(nullptr, this); }
 
-    // Operation counters for STATS and benchmarks.
-    const kit::Counters& stats() const { return stats_; }
-    void reset_stats() { stats_.reset(); }
+    // Operation counters, shared by every list of this type, because the
+    // book keeps one list per price level and we want the total.
+    static const kit::Counters& stats() { return counters(); }
+    static void reset_stats() { counters().reset(); }
 
 private:
     Node* head_ = nullptr;
     Node* tail_ = nullptr;
     std::size_t size_ = 0;
-    mutable kit::Counters stats_;  // mutable so const iteration can count visits
+    static kit::Counters& counters() {
+        static kit::Counters c;
+        return c;
+    }
 };
 
 }  // namespace team

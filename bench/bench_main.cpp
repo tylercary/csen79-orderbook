@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
 
             double ns = kit::median_ns(
                 runs,
-                [&] { runner = std::make_unique<CommandRunner>(discard, true, impl == "alt" ? Implementation::ALT : Implementation::MAIN); },  // untimed: fresh app
+                [&] { OrderList<Order>::reset_stats(); runner = std::make_unique<CommandRunner>(discard, true, impl == "alt" ? Implementation::ALT : Implementation::MAIN); },  // untimed: fresh app
                 [&] { for (const auto& line : lines) runner->runLine(line); },      // timed: replay
                 [&] {
                     total += runner->book().getTradeLog().stats();
@@ -69,6 +69,11 @@ int main(int argc, char** argv) {
                     total.allocations += tc.allocations;
                     total.extra["deallocations"] += tc.deallocations;
                     total.extra["rotations"] += tc.rotations;
+
+                    const kit::Counters& lc = OrderList<Order>::stats();
+                    total.extra["list_visits"] += lc.visits;
+                    total.extra["list_comparisons"] += lc.comparisons;
+                    total.extra["list_allocations"] += lc.allocations;
                 });
 
             // Store one run's worth of counters.
@@ -79,8 +84,9 @@ int main(int argc, char** argv) {
             perRun.moves = total.moves / runs;
             for (const auto& [k, v] : total.extra) perRun.extra[k] = v / runs;
 
-            csv.row({team, "orderbook", w, impl, lines.size(), "replay", runs, ns, perRun});
-            std::cout << w << " n=" << lines.size() << " impl=" << impl << "  median "
+            const std::string label = impl + "+" + ORDER_LIST_NAME;  // e.g. main+dlist
+            csv.row({team, "orderbook", w, label, lines.size(), "replay", runs, ns, perRun});
+            std::cout << w << " n=" << lines.size() << " impl=" << label << "  median "
                       << ns / 1e6 << " ms  (" << ns / lines.size() << " ns/op)\n";
         }
     }

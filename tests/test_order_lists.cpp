@@ -132,9 +132,11 @@ TEST_CASE("order list: DList erase is O(1), LinkedQueue erase walks") {
     CHECK(q.stats().visits >= 99);  // walks from the front to find the previous node
 }
 
-// Counters: one allocation per element, one deallocation per erase.
+// Counters (shared by all lists of one type): one allocation per element,
+// one deallocation per erase.
 TEST_CASE_TEMPLATE("order list: counters", L, DList<int>, LinkedQueue<int>) {
     L l;
+    L::reset_stats();  // counters are shared by all lists of this type
     auto it = l.push_back(1);
     l.push_back(2);
     CHECK(l.stats().allocations == 2);

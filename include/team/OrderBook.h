@@ -4,12 +4,13 @@
 
 #include <string>
 #include <map>
-#include <list>
 #include <vector>
 #include <memory>
 #include <functional>
 
 #include "team/dyn_array.h"
+#include "team/dlist.h"
+#include "team/linked_queue.h"
 #include "team/bintree.h"
 #include "team/avltree.h"
 #include "team/TreeCounters.h"
@@ -18,8 +19,17 @@
 using Price = long long;
 using Quantity = long long;
 
+// Orders waiting at one price level. Hand-built DList by default.
+// Build with -DORDER_LIST=queue to use the singly linked LinkedQueue instead.
+#ifdef ORDER_LIST_QUEUE
 template <typename T>
-using OrderList = std::list<T>;
+using OrderList = team::LinkedQueue<T>;
+#define ORDER_LIST_NAME "queue"
+#else
+template <typename T>
+using OrderList = team::DList<T>;
+#define ORDER_LIST_NAME "dlist"
+#endif
 
 template <typename K, typename V>
 using IndexMap = std::map<K, V>;

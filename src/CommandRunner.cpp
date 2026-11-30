@@ -153,4 +153,6 @@ void CommandRunner::handleStats() {
     out_ << "STATS tree: comparisons=" << tc.comparisons << " visits=" << tc.elementsVisited
          << " allocations=" << tc.allocations << " deallocations=" << tc.deallocations
          << " rotations=" << tc.rotations << "\n";
+    out_ << "STATS ";
+    OrderList<Order>::stats().print(out_, std::string("order_list(") + ORDER_LIST_NAME + ")");
 }
