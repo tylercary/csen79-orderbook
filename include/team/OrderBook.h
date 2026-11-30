@@ -8,7 +8,7 @@
 #include <functional>
 #include "team/dyn_array.h"
 
-using Price = long long;
+using Price = long long;     // price in cents
 using Quantity = long long;
 
 enum class Side {
@@ -59,6 +59,9 @@ using IndexMap = std::map<K, V>;
 template <typename T>
 using HistoryVector = team::DynArray<T>;
 
+// Formats cents as dollars with two decimals, e.g. 5020 -> "50.20".
+std::string formatPrice(Price cents);
+
 class OrderBook {
 
 private:
@@ -85,6 +88,8 @@ private:
 
     Statistics stats;
 
+    long long commandNumber = 0;  // used to label HISTORY lines as #<n>
+
     void addHistory(const std::string& user, const std::string& description);
 
     void restOrder(Order order);
@@ -99,11 +104,17 @@ private:
 
 public:
 
-    bool submitLimit(const std::string& user, const std::string& id, Side side, Quantity quantity, Price price);
+    // Set by the parser before each command, for HISTORY numbering.
+    void setCommandNumber(long long n);
 
-    bool submitMarket(const std::string& user, const std::string& id, Side side, Quantity quantity);
+    // Returns the quantity left resting on the book, or -1 if rejected.
+    Quantity submitLimit(const std::string& user, const std::string& id, Side side, Quantity quantity, Price price);
 
-    bool cancelOrder(const std::string& id);
+    // Returns the unfilled quantity (discarded), or -1 if rejected.
+    Quantity submitMarket(const std::string& user, const std::string& id, Side side, Quantity quantity);
+
+    // Returns the remaining quantity that was cancelled, or -1 if the order is not resting.
+    Quantity cancelOrder(const std::string& id);
 
     std::vector<PriceLevel> getBuyBook(int depth) const;
 

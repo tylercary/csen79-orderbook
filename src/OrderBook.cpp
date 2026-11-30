@@ -1,68 +1,28 @@
 // CUSTOM STRUCTURES MUST BE ADDED, WILL MODIFY CONTAINER INTERFACE
 #include "team/OrderBook.h"
-#include <iostream>
 #include <string>
-#include <map>
-#include <list>
 #include <vector>
-#include <functional>
-#include <cstdint>
 #include <algorithm>
 
-using Price = long long; // Price in cents
-using Quantity = long long;
-
 // --------------------------------------------------
-// CONTAINER INTERFACE
+// PRICE FORMATTING
 // --------------------------------------------------
-template <typename T>
-using OrderList = std::list<T>;
-
-template <typename K, typename V>
-using IndexMap = std::map<K, V>;
-
-template <typename T>
-using HistoryVector = team::DynArray<T>;
-
-// --------------------------------------------------
-// ORDER BOOK
-// --------------------------------------------------
-// Highest buy price comes first.
-using BuyLevels = std::map<Price, OrderList<Order>, std::greater<Price>>;
-
-// Lowest sell price comes first.
-using SellLevels = std::map<Price, OrderList<Order>>;
-
-BuyLevels buyOrders;
-SellLevels sellOrders;
-
-// Stores the location of every resting order.
-// This allows cancellation without searching
-// through all price levels.
-struct OrderLocation {
-    bool isBuy;
-    Price price;
-    OrderList<Order>::iterator position;
-};
-
-IndexMap<std::string, OrderLocation> orderIndex;
-
-// Prevent duplicate order IDs.
-IndexMap<std::string, bool> usedIDs;
-
-// Each user has their own history.
-IndexMap<std::string, HistoryVector<HistoryEntry>> userHistory;
-
-// Trades are stored in chronological order.
-HistoryVector<Trade> tradeLog;
-
-Statistics stats;
+std::string formatPrice(Price cents) {
+    std::string frac = std::to_string(cents % 100);
+    if (frac.size() < 2) frac = "0" + frac;
+    return std::to_string(cents / 100) + "." + frac;
+}
 
 // --------------------------------------------------
 // HISTORY HELPER
 // --------------------------------------------------
-void OrderBook::addHistory(const std::string& user,const std::string& description) {
-    userHistory[user].push_back({description});
+void OrderBook::setCommandNumber(long long n) {
+    commandNumber = n;
+}
+
+// Every history line starts with the command number, e.g. "#12 FILL 8 50 50.20".
+void OrderBook::addHistory(const std::string& user, const std::string& description) {
+    userHistory[user].push_back({"#" + std::to_string(commandNumber) + " " + description});
 }
 
 // --------------------------------------------------
@@ -96,7 +56,7 @@ void OrderBook::restOrder(Order order) {
 // --------------------------------------------------
 // REMOVE COMPLETED ORDER
 // --------------------------------------------------
-void OrderBook::removeOrder(const std::string& id,const OrderLocation& location) {
+void OrderBook::removeOrder(const std::string& id, const OrderLocation& location) {
     if (location.isBuy) {
         auto level = buyOrders.find(location.price);
         if (level != buyOrders.end()) {
@@ -134,9 +94,12 @@ void OrderBook::recordTrade(const Order& incoming, const Order& resting, Quantit
         trade.sellOrderID = incoming.id;
     }
     tradeLog.push_back(trade);
-    std::string description = "Filled " + std::to_string(quantity) + " shares at " + std::to_string(price) + " cents";
-    addHistory(incoming.user, description);
-    addHistory(resting.user, description);
+
+    // One FILL line for each side, each with its own order id.
+    std::string fill = " " + std::to_string(quantity) + " " + formatPrice(price);
+    addHistory(incoming.user, "FILL " + incoming.id + fill);
+    addHistory(resting.user, "FILL " + resting.id + fill);
+
     stats.tradesExecuted++;
     stats.sharesTraded += quantity;
 }
@@ -207,11 +170,11 @@ void OrderBook::matchSell(Order& incoming) {
 // --------------------------------------------------
 // LIMIT ORDER
 // --------------------------------------------------
-bool OrderBook::submitLimit(const std::string& user, const std::string& id, Side side, Quantity quantity, Price price) {
+Quantity OrderBook::submitLimit(const std::string& user, const std::string& id, Side side, Quantity quantity, Price price) {
     if (usedIDs.count(id) ||
         quantity <= 0 ||
         price <= 0) {
-        return false;
+        return -1;
     }
 
     usedIDs[id] = true;
@@ -223,10 +186,8 @@ bool OrderBook::submitLimit(const std::string& user, const std::string& id, Side
         price
     };
     stats.ordersPlaced++;
-    addHistory(
-        user,
-        "Placed limit order " + id
-    );
+    addHistory(user, "PLACE " + id + (side == Side::BUY ? " BUY " : " SELL ") +
+                     std::to_string(quantity) + " " + formatPrice(price));
 
     if (side == Side::BUY) {
         matchBuy(incoming);
@@ -240,16 +201,16 @@ bool OrderBook::submitLimit(const std::string& user, const std::string& id, Side
         restOrder(incoming);
     }
 
-    return true;
+    return incoming.quantity;
 }
 
 // --------------------------------------------------
 // MARKET ORDER
 // --------------------------------------------------
 
-bool OrderBook::submitMarket(const std::string& user, const std::string& id, Side side, Quantity quantity) {
+Quantity OrderBook::submitMarket(const std::string& user, const std::string& id, Side side, Quantity quantity) {
     if (usedIDs.count(id) || quantity <= 0) {
-        return false;
+        return -1;
     }
     usedIDs[id] = true;
 
@@ -264,7 +225,8 @@ bool OrderBook::submitMarket(const std::string& user, const std::string& id, Sid
 
     stats.ordersPlaced++;
 
-    addHistory(user, "Placed market order " + id);
+    addHistory(user, "PLACE " + id + (side == Side::BUY ? " BUY " : " SELL ") +
+                     std::to_string(quantity) + " MKT");
 
     if (side == Side::BUY) {
         matchBuy(incoming);
@@ -274,27 +236,31 @@ bool OrderBook::submitMarket(const std::string& user, const std::string& id, Sid
     }
 
     // Market order leftovers are discarded.
-    return true;
+    if (incoming.quantity > 0) {
+        addHistory(user, "UNFILLED " + id + " " + std::to_string(incoming.quantity));
+    }
+    return incoming.quantity;
 }
 
 // --------------------------------------------------
 // CANCEL ORDER
 // --------------------------------------------------
-bool OrderBook::cancelOrder(const std::string& id) {
+Quantity OrderBook::cancelOrder(const std::string& id) {
     auto found = orderIndex.find(id);
 
     if (found == orderIndex.end()) {
-        return false;
+        return -1;
     }
 
     OrderLocation location = found->second;
     std::string user = location.position->user;
+    Quantity remaining = location.position->quantity;
 
     removeOrder(id, location);
     stats.ordersCancelled++;
-    addHistory(user, "Cancelled order " + id);
+    addHistory(user, "CANCEL " + id + " " + std::to_string(remaining));
 
-    return true;
+    return remaining;
 }
 
 // --------------------------------------------------
