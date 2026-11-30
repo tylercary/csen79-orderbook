@@ -5,6 +5,9 @@
 #include <iostream>
 #include <iomanip>
 #include <cstddef>
+#include "TreeCounters.h"
+
+namespace avl_tree {
 
 template <class Item>
 class binary_tree_node {
@@ -13,8 +16,8 @@ public:
 
     explicit binary_tree_node(
         const Item& init_data = Item(),
-        binary_tree_node* init_left = NULL,
-        binary_tree_node* init_right = NULL
+        binary_tree_node* init_left = nullptr,
+        binary_tree_node* init_right = nullptr
     )
         : data_field(init_data),
           left_field(init_left),
@@ -57,8 +60,8 @@ public:
     }
 
     bool is_leaf() const {
-        return left_field == NULL &&
-               right_field == NULL;
+        return left_field == nullptr &&
+               right_field == nullptr;
     }
 
 private:
@@ -72,14 +75,14 @@ private:
 // Get node height
 template <class Item>
 int get_height(binary_tree_node<Item>* node) {
-    return node == NULL ? 0 : node->height();
+    return node == nullptr ? 0 : node->height();
 }
 
 
 // Get balance factor
 template <class Item>
 int get_balance(binary_tree_node<Item>* node) {
-    if (node == NULL)
+    if (node == nullptr)
         return 0;
 
     return get_height(node->left()) -
@@ -90,8 +93,13 @@ int get_balance(binary_tree_node<Item>* node) {
 // Update node height
 template <class Item>
 void update_height(binary_tree_node<Item>* node) {
-    if (node != NULL) {
-        node->set_height(1 + std::max(get_height(node->left()), get_height(node->right())));
+    if (node != nullptr) {
+        node->set_height(
+            1 + std::max(
+                get_height(node->left()),
+                get_height(node->right())
+            )
+        );
     }
 }
 
@@ -130,9 +138,12 @@ binary_tree_node<Item>* rotate_left(binary_tree_node<Item>* x) {
 
 // Balance the tree
 template <class Item>
-binary_tree_node<Item>* rebalance(binary_tree_node<Item>* node) {
-    if (node == NULL) {
-        return NULL;
+binary_tree_node<Item>* rebalance(
+    binary_tree_node<Item>* node,
+    TreeCounters* counters = nullptr
+) {
+    if (node == nullptr) {
+        return nullptr;
     }
 
     update_height(node);
@@ -163,39 +174,62 @@ binary_tree_node<Item>* rebalance(binary_tree_node<Item>* node) {
         return rotate_left(node);
     }
 
+    (void)counters;
+
     return node;
 }
 
 
 // AVL insertion
 template <class Item>
-binary_tree_node<Item>* avl_insert(binary_tree_node<Item>* root,
-    const Item& value
+binary_tree_node<Item>* avl_insert(
+    binary_tree_node<Item>* root,
+    const Item& value,
+    TreeCounters* counters = nullptr
 ) {
-    if (root == NULL) {
-        return new binary_tree_node<Item>(value);
+    if (root == nullptr) {
+        auto* node = new binary_tree_node<Item>(value);
+
+        if (counters) counters->allocations++;
+
+        return node;
+    }
+
+    if (counters) {
+        counters->comparisons++;
+        counters->elementsVisited++;
     }
 
     if (value < root->data()) {
-        root->left() = avl_insert(root->left(), value);
-    }
-    else if (value > root->data()) {
-        root->right() = avl_insert(root->right(), value);
-    }
-    else {
-        return root; // Ignore duplicates
+        root->left() = avl_insert(root->left(), value, counters);
+    } else {
+        if (counters) counters->comparisons++;
+
+        if (value > root->data()) {
+            root->right() = avl_insert(root->right(), value, counters);
+        } else {
+            return root;
+        }
     }
 
-    return rebalance(root);
+    return rebalance(root, counters);
 }
 
 
 // Find minimum node
 template <class Item>
 binary_tree_node<Item>* find_min(
-    binary_tree_node<Item>* node
+    binary_tree_node<Item>* node,
+    TreeCounters* counters = nullptr
 ) {
-    while (node->left() != NULL) {
+    if (node == nullptr)
+        return nullptr;
+
+    while (node->left() != nullptr) {
+        if (counters) {
+            counters->elementsVisited++;
+        }
+
         node = node->left();
     }
 
@@ -205,59 +239,105 @@ binary_tree_node<Item>* find_min(
 
 // AVL deletion
 template <class Item>
-binary_tree_node<Item>* avl_remove(binary_tree_node<Item>* root, const Item& value) {
-    if (root == NULL)
-        return NULL;
+binary_tree_node<Item>* avl_remove(
+    binary_tree_node<Item>* root,
+    const Item& value,
+    TreeCounters* counters = nullptr
+) {
+    if (root == nullptr)
+        return nullptr;
 
-    if (value < root->data()) {
-        root->left() = avl_remove(root->left(), value);
-    } else if (value > root->data()) {
-        root->right() = avl_remove(root->right(), value);
-    } else {
-
-        // Zero or one child
-        if (root->left() == NULL || root->right() == NULL) {
-            binary_tree_node<Item>* child = root->left() != NULL ? root->left(): root->right();
-            delete root;
-            return child;
-        }
-
-        // Two children
-        binary_tree_node<Item>* successor = find_min(root->right());
-
-        root->set_data(successor->data());
-
-        root->right() = avl_remove(root->right(), successor->data());
+    if (counters) {
+        counters->comparisons++;
+        counters->elementsVisited++;
     }
 
-    return rebalance(root);
+    if (value < root->data()) {
+        root->left() = avl_remove(root->left(), value, counters);
+    } else {
+        if (counters) counters->comparisons++;
+
+        if (value > root->data()) {
+            root->right() = avl_remove(root->right(), value, counters);
+        } else {
+
+            // Zero or one child
+            if (root->left() == nullptr || root->right() == nullptr) {
+                binary_tree_node<Item>* child =
+                    root->left() != nullptr
+                    ? root->left()
+                    : root->right();
+
+                if (counters) counters->deallocations++;
+
+                delete root;
+                return child;
+            }
+
+            // Two children
+            binary_tree_node<Item>* successor =
+                find_min(root->right(), counters);
+
+            root->set_data(successor->data());
+
+            root->right() = avl_remove(
+                root->right(),
+                successor->data(),
+                counters
+            );
+        }
+    }
+
+    return rebalance(root, counters);
 }
 
 
 // Tree traversal functions
 template <class Process, class BTNode>
-void inorder(Process f, BTNode* node_ptr) {
-    if (node_ptr != NULL) {
-        inorder(f, node_ptr->left());
+void inorder(
+    Process f,
+    BTNode* node_ptr,
+    TreeCounters* counters = nullptr
+) {
+    if (node_ptr != nullptr) {
+        avl_tree::inorder(f, node_ptr->left(), counters);
+
+        if (counters) counters->elementsVisited++;
+
         f(node_ptr->data());
-        inorder(f, node_ptr->right());
+
+        avl_tree::inorder(f, node_ptr->right(), counters);
     }
 }
 
 template <class Process, class BTNode>
-void preorder(Process f, BTNode* node_ptr) {
-    if (node_ptr != NULL) {
+void preorder(
+    Process f,
+    BTNode* node_ptr,
+    TreeCounters* counters = nullptr
+) {
+    if (node_ptr != nullptr) {
+        if (counters) counters->elementsVisited++;
+
         f(node_ptr->data());
-        preorder(f, node_ptr->left());
-        preorder(f, node_ptr->right());
+
+        avl_tree::preorder(f, node_ptr->left(), counters);
+        avl_tree::preorder(f, node_ptr->right(), counters);
     }
 }
 
 template <class Process, class BTNode>
-void postorder(Process f, BTNode* node_ptr) {
-    if (node_ptr != NULL) {
-        postorder(f, node_ptr->left());
-        postorder(f, node_ptr->right());
+void postorder(
+    Process f,
+    BTNode* node_ptr,
+    TreeCounters* counters = nullptr
+) {
+    if (node_ptr != nullptr) {
+        avl_tree::postorder(f, node_ptr->left(), counters);
+        avl_tree::postorder(f, node_ptr->right(), counters);
+
+        if (counters) counters->elementsVisited++;
+
         f(node_ptr->data());
     }
 }
@@ -265,11 +345,15 @@ void postorder(Process f, BTNode* node_ptr) {
 
 // Print tree
 template <class Item, class SizeType>
-void print(const binary_tree_node<Item>* node_ptr, SizeType depth) {
-    if (node_ptr != NULL) {
+void print(
+    const binary_tree_node<Item>* node_ptr,
+    SizeType depth
+) {
+    if (node_ptr != nullptr) {
         print(node_ptr->right(), depth + 1);
 
-        std::cout << std::setw(4 * static_cast<int>(depth)) << "" << node_ptr->data() << '\n';
+        std::cout << std::setw(4 * static_cast<int>(depth))
+                  << "" << node_ptr->data() << '\n';
 
         print(node_ptr->left(), depth + 1);
     }
@@ -278,13 +362,18 @@ void print(const binary_tree_node<Item>* node_ptr, SizeType depth) {
 
 // Clear tree
 template <class Item>
-void tree_clear(binary_tree_node<Item>*& root_ptr) {
-    if (root_ptr != NULL) {
-        tree_clear(root_ptr->left());
-        tree_clear(root_ptr->right());
+void tree_clear(
+    binary_tree_node<Item>*& root_ptr,
+    TreeCounters* counters = nullptr
+) {
+    if (root_ptr != nullptr) {
+        tree_clear(root_ptr->left(), counters);
+        tree_clear(root_ptr->right(), counters);
+
+        if (counters) counters->deallocations++;
 
         delete root_ptr;
-        root_ptr = NULL;
+        root_ptr = nullptr;
     }
 }
 
@@ -292,17 +381,24 @@ void tree_clear(binary_tree_node<Item>*& root_ptr) {
 // Copy tree
 template <class Item>
 binary_tree_node<Item>* tree_copy(
-    const binary_tree_node<Item>* root_ptr
+    const binary_tree_node<Item>* root_ptr,
+    TreeCounters* counters = nullptr
 ) {
-    if (root_ptr == NULL)
-        return NULL;
+    if (root_ptr == nullptr)
+        return nullptr;
 
-    auto* left_copy = tree_copy(root_ptr->left());
-    auto* right_copy = tree_copy(root_ptr->right());
+    auto* left_copy = tree_copy(root_ptr->left(), counters);
+    auto* right_copy = tree_copy(root_ptr->right(), counters);
 
-    auto* copy = new binary_tree_node<Item>(root_ptr->data(), left_copy, right_copy);
+    auto* copy = new binary_tree_node<Item>(
+        root_ptr->data(),
+        left_copy,
+        right_copy
+    );
 
     copy->set_height(root_ptr->height());
+
+    if (counters) counters->allocations++;
 
     return copy;
 }
@@ -310,10 +406,20 @@ binary_tree_node<Item>* tree_copy(
 
 // Tree size
 template <class Item>
-std::size_t tree_size(const binary_tree_node<Item>* node_ptr) {
-    if (node_ptr == NULL) return 0;
+std::size_t tree_size(
+    const binary_tree_node<Item>* node_ptr,
+    TreeCounters* counters = nullptr
+) {
+    if (node_ptr == nullptr)
+        return 0;
 
-    return 1 + tree_size(node_ptr->left()) + tree_size(node_ptr->right());
+    if (counters) counters->elementsVisited++;
+
+    return 1 +
+        tree_size(node_ptr->left(), counters) +
+        tree_size(node_ptr->right(), counters);
 }
+
+} // namespace avl_tree
 
 #endif // AVL_TREE_H
