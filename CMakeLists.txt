@@ -50,3 +50,6 @@ add_executable(gen_alerts tools/gen_alerts.cpp)
 
 enable_testing()
 add_test(NAME unit_tests COMMAND tests)
+
+# Benchmark harness: replays the workload files and writes results.csv.
+add_executable(bench bench/bench_main.cpp src/OrderBook.cpp src/CommandRunner.cpp)
