@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
                     total.allocations += tc.allocations;
                     total.extra["deallocations"] += tc.deallocations;
                     total.extra["rotations"] += tc.rotations;
-                }
+                });
 
             // Store one run's worth of counters.
             kit::Counters perRun;

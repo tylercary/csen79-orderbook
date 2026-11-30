@@ -34,7 +34,6 @@ private:
     OrderBook book_;
     std::ostream& out_;
     bool quiet_;
-    Implementation impl_;
     long long commandNumber_ = 0;
 };
 

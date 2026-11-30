@@ -40,7 +40,7 @@ long long parsePrice(const std::string& s) {
 
 }  // namespace
 
-CommandRunner::CommandRunner(std::ostream& out, bool quiet, Implementation impl) : book_(impl), out_(out), quiet_(quiet), impl_(impl) {}
+CommandRunner::CommandRunner(std::ostream& out, bool quiet, Implementation impl) : book_(impl), out_(out), quiet_(quiet) {}
 
 void CommandRunner::print(const std::string& line) {
     if (!quiet_) out_ << line << '\n';
@@ -149,4 +149,8 @@ void CommandRunner::handleStats() {
          << " shares=" << s.sharesTraded << " cancels=" << s.ordersCancelled << '\n';
     out_ << "STATS ";
     book_.getTradeLog().stats().print(out_, "trade_log");
+    TreeCounters tc = book_.getTreeCounters();
+    out_ << "STATS tree: comparisons=" << tc.comparisons << " visits=" << tc.elementsVisited
+         << " allocations=" << tc.allocations << " deallocations=" << tc.deallocations
+         << " rotations=" << tc.rotations << "\n";
 }
