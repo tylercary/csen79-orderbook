@@ -7,12 +7,15 @@
 
 int main(int argc, char** argv) {
     bool quiet = false;
-    std::string impl = "main";
+    Implementation impl = Implementation::MAIN;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--quiet") quiet = true;
-        else if (arg.rfind("--impl=", 0) == 0) impl = arg.substr(7);
-        else {
+        else if (arg == "--impl=main") {
+            impl = Implementation::MAIN;
+        } else if (arg == "--impl=alt") {
+            impl = Implementation::ALT;
+        } else {
             std::cerr << "unknown option " << arg << '\n';
             return 2;
         }
@@ -21,7 +24,7 @@ int main(int argc, char** argv) {
     (void)impl;  // used once the hand-built structures can be swapped
 
     std::ios::sync_with_stdio(false);
-    CommandRunner runner(std::cout, quiet);
+    CommandRunner runner(std::cout, quiet, impl);
     std::string line;
     while (std::getline(std::cin, line)) runner.runLine(line);
     return 0;
