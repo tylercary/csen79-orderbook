@@ -1,96 +1,231 @@
-// CUSTOM STRUCTURES MUST BE ADDED, WILL MODIFY CONTAINER INTERFACE
+
 #include "team/OrderBook.h"
+
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <type_traits>
 
-PriceLevelEntry* OrderBook::findPriceLevel(OrderBook::PriceTree* root, Price price) {
-    while (root != NULL) {
-        if (price < root->data().price) {
-            root = root->left();
-        }
-        else if (price > root->data().price) {
-            root = root->right();
-        }
-        else {
-            return &root->data();
-        }
+// --------------------------------------------------
+// TREE OPERATION HELPERS
+// --------------------------------------------------
+
+template <typename TreeNode>
+TreeNode* insertNode(
+    TreeNode* root,
+    const PriceLevelEntry& value,
+    TreeCounters* counters
+) {
+    if constexpr (std::is_same_v<
+        TreeNode,
+        avl_tree::binary_tree_node<PriceLevelEntry>
+    >) {
+        return avl_tree::avl_insert(root, value, counters);
+    } else {
+        return bst_insert(root, value, counters);
     }
-
-    return NULL;
 }
 
-
-// Highest price in BUY tree
-OrderBook::PriceTree* OrderBook::findBestBuy() {
-    if (buyOrders == NULL) return NULL;
-
-    OrderBook::PriceTree* current = buyOrders;
-
-    while (current->right() != NULL) {
-        current = current->right();
+template <typename TreeNode>
+TreeNode* removeNode(
+    TreeNode* root,
+    const PriceLevelEntry& value,
+    TreeCounters* counters
+) {
+    if constexpr (std::is_same_v<
+        TreeNode,
+        avl_tree::binary_tree_node<PriceLevelEntry>
+    >) {
+        return avl_tree::avl_remove(root, value, counters);
+    } else {
+        return bst_remove(root, value, counters);
     }
-
-    return current;
 }
 
-
-// Lowest price in SELL tree
-OrderBook::PriceTree* OrderBook::findBestSell() {
-    if (sellOrders == NULL) return NULL;
-
-    OrderBook::PriceTree* current = sellOrders;
-
-    while (current->left() != NULL) {
-        current = current->left();
+template <typename TreeNode>
+void clearTree(TreeNode*& root, TreeCounters* counters) {
+    if constexpr (std::is_same_v<
+        TreeNode,
+        avl_tree::binary_tree_node<PriceLevelEntry>
+    >) {
+        avl_tree::tree_clear(root, counters);
+    } else {
+        tree_clear(root, counters);
     }
-
-    return current;
 }
 
+template <typename TreeNode>
+std::size_t countTree(TreeNode* root, TreeCounters* counters) {
+    if constexpr (std::is_same_v<
+        TreeNode,
+        avl_tree::binary_tree_node<PriceLevelEntry>
+    >) {
+        return avl_tree::tree_size(root, counters);
+    } else {
+        return tree_size(root, counters);
+    }
+}
 
-// Destructor
-OrderBook::~OrderBook() {
-    tree_clear(buyOrders);
-    tree_clear(sellOrders);
+template <typename TreeNode, typename Process>
+void traverseTree(Process process, TreeNode* root, TreeCounters* counters) {
+    if constexpr (std::is_same_v<
+        TreeNode,
+        avl_tree::binary_tree_node<PriceLevelEntry>
+    >) {
+        avl_tree::inorder(process, root, counters);
+    } else {
+        ::inorder(process, root, counters);
+    }
 }
 
 
 // --------------------------------------------------
 // PRICE FORMATTING
 // --------------------------------------------------
+
 std::string formatPrice(Price cents) {
     std::string frac = std::to_string(cents % 100);
-    if (frac.size() < 2) frac = "0" + frac;
+
+    if (frac.size() < 2)
+        frac = "0" + frac;
+
     return std::to_string(cents / 100) + "." + frac;
 }
 
 
 // --------------------------------------------------
-// HISTORY HELPER
+// FIND PRICE LEVEL
 // --------------------------------------------------
-void OrderBook::setCommandNumber(long long n) {
+
+template <typename TreeNode>
+PriceLevelEntry*
+OrderBookImplementation<TreeNode>::findPriceLevel(
+    typename OrderBookImplementation<TreeNode>::PriceTree* root,
+    Price price
+) {
+    while (root != nullptr) {
+
+        treeCounters.elementsVisited++;
+        treeCounters.comparisons++;
+
+        if (price < root->data().price) {
+            root = root->left();
+        }
+        else {
+            treeCounters.comparisons++;
+
+            if (price > root->data().price) {
+                root = root->right();
+            }
+            else {
+                return &root->data();
+            }
+        }
+    }
+
+    return nullptr;
+}
+
+
+// --------------------------------------------------
+// FIND BEST BUY
+// --------------------------------------------------
+
+template <typename TreeNode>
+typename OrderBookImplementation<TreeNode>::PriceTree*
+OrderBookImplementation<TreeNode>::findBestBuy() {
+
+    if (buyOrders == nullptr)
+        return nullptr;
+
+    PriceTree* current = buyOrders;
+
+    while (current->right() != nullptr) {
+        treeCounters.elementsVisited++;
+        current = current->right();
+    }
+
+    treeCounters.elementsVisited++;
+    return current;
+}
+
+
+// --------------------------------------------------
+// FIND BEST SELL
+// --------------------------------------------------
+
+template <typename TreeNode>
+typename OrderBookImplementation<TreeNode>::PriceTree*
+OrderBookImplementation<TreeNode>::findBestSell() {
+
+    if (sellOrders == nullptr)
+        return nullptr;
+
+    PriceTree* current = sellOrders;
+
+    while (current->left() != nullptr) {
+        treeCounters.elementsVisited++;
+        current = current->left();
+    }
+
+    treeCounters.elementsVisited++;
+    return current;
+}
+
+
+// --------------------------------------------------
+// DESTRUCTOR
+// --------------------------------------------------
+
+template <typename TreeNode>
+OrderBookImplementation<TreeNode>::~OrderBookImplementation() {
+    clearTree(buyOrders, &treeCounters);
+    clearTree(sellOrders, &treeCounters);
+}
+
+
+// --------------------------------------------------
+// HISTORY
+// --------------------------------------------------
+
+template <typename TreeNode>
+void OrderBookImplementation<TreeNode>::setCommandNumber(long long n) {
     commandNumber = n;
 }
 
-// Every history line starts with the command number, e.g. "#12 FILL 8 50 50.20".
-void OrderBook::addHistory(const std::string& user, const std::string& description) {
-    userHistory[user].push_back({"#" + std::to_string(commandNumber) + " " + description});
+template <typename TreeNode>
+void OrderBookImplementation<TreeNode>::addHistory(
+    const std::string& user,
+    const std::string& description
+) {
+    userHistory[user].push_back({
+        "#" + std::to_string(commandNumber) + " " + description
+    });
 }
+
 
 // --------------------------------------------------
 // ADD ORDER TO BOOK
 // --------------------------------------------------
-void OrderBook::restOrder(Order order) {
 
-    OrderBook::PriceTree*& root = (order.side == Side::BUY) ? buyOrders : sellOrders;
+template <typename TreeNode>
+void OrderBookImplementation<TreeNode>::restOrder(Order order) {
 
-    PriceLevelEntry* level = findPriceLevel(root, order.price);
+    PriceTree*& root =
+        (order.side == Side::BUY) ? buyOrders : sellOrders;
+
+    PriceLevelEntry* level =
+        findPriceLevel(root, order.price);
 
     if (level == nullptr) {
+
         PriceLevelEntry newLevel(order.price);
 
-        root = avl_insert(root, newLevel);
+        root = insertNode(
+            root,
+            newLevel,
+            &treeCounters
+        );
 
         level = findPriceLevel(root, order.price);
     }
@@ -107,65 +242,109 @@ void OrderBook::restOrder(Order order) {
     };
 }
 
-// --------------------------------------------------
-// REMOVE COMPLETED ORDER
-// --------------------------------------------------
-void OrderBook::removeOrder(const std::string& id, const OrderLocation& location) {
-    PriceTree*& root = location.isBuy ? buyOrders : sellOrders;
 
-    PriceLevelEntry* level = findPriceLevel(root, location.price);
+// --------------------------------------------------
+// REMOVE ORDER
+// --------------------------------------------------
+
+template <typename TreeNode>
+void OrderBookImplementation<TreeNode>::removeOrder(
+    const std::string& id,
+    const OrderLocation& location
+) {
+
+    PriceTree*& root =
+        location.isBuy ? buyOrders : sellOrders;
+
+    PriceLevelEntry* level =
+        findPriceLevel(root, location.price);
 
     if (level != nullptr) {
+
         level->orders->erase(location.position);
 
         if (level->orders->empty()) {
-            root = avl_remove(root, PriceLevelEntry(location.price));
+
+            root = removeNode(
+                root,
+                PriceLevelEntry(location.price),
+                &treeCounters
+            );
         }
     }
 
     orderIndex.erase(id);
 }
 
+
 // --------------------------------------------------
-// RECORD A FILL
+// RECORD TRADE
 // --------------------------------------------------
-void OrderBook::recordTrade(const Order& incoming, const Order& resting, Quantity quantity, Price price) {
+
+template <typename TreeNode>
+void OrderBookImplementation<TreeNode>::recordTrade(
+    const Order& incoming,
+    const Order& resting,
+    Quantity quantity,
+    Price price
+) {
+
     Trade trade;
+
     trade.quantity = quantity;
     trade.price = price;
+
     if (incoming.side == Side::BUY) {
+
         trade.buyUser = incoming.user;
         trade.sellUser = resting.user;
+
         trade.buyOrderID = incoming.id;
         trade.sellOrderID = resting.id;
-    }
-    else {
+
+    } else {
+
         trade.buyUser = resting.user;
         trade.sellUser = incoming.user;
+
         trade.buyOrderID = resting.id;
         trade.sellOrderID = incoming.id;
     }
+
     tradeLog.push_back(trade);
 
-    // One FILL line for each side, each with its own order id.
-    std::string fill = " " + std::to_string(quantity) + " " + formatPrice(price);
-    addHistory(incoming.user, "FILL " + incoming.id + fill);
-    addHistory(resting.user, "FILL " + resting.id + fill);
+    std::string fill =
+        " " + std::to_string(quantity) +
+        " " + formatPrice(price);
+
+    addHistory(
+        incoming.user,
+        "FILL " + incoming.id + fill
+    );
+
+    addHistory(
+        resting.user,
+        "FILL " + resting.id + fill
+    );
 
     stats.tradesExecuted++;
     stats.sharesTraded += quantity;
 }
 
+
 // --------------------------------------------------
-// MATCH BUY ORDER
+// MATCH BUY
 // --------------------------------------------------
-void OrderBook::matchBuy(Order& incoming) {
+
+template <typename TreeNode>
+void OrderBookImplementation<TreeNode>::matchBuy(Order& incoming) {
 
     while (incoming.quantity > 0 && sellOrders != nullptr) {
+
         PriceTree* level = findBestSell();
+
         Price bestPrice = level->data().price;
 
-        // Enforce limit price.
         if (incoming.price > 0 &&
             bestPrice > incoming.price) {
             break;
@@ -183,19 +362,32 @@ void OrderBook::matchBuy(Order& incoming) {
         incoming.quantity -= filled;
         resting.quantity -= filled;
 
-        recordTrade(incoming, resting, filled,bestPrice);
+        recordTrade(
+            incoming,
+            resting,
+            filled,
+            bestPrice
+        );
 
         if (resting.quantity == 0) {
+
             std::string restingID = resting.id;
-            OrderLocation location = orderIndex.at(restingID);
+
+            OrderLocation location =
+                orderIndex.at(restingID);
+
             removeOrder(restingID, location);
         }
     }
 }
+
+
 // --------------------------------------------------
-// MATCH SELL ORDER
+// MATCH SELL
 // --------------------------------------------------
-void OrderBook::matchSell(Order& incoming) {
+
+template <typename TreeNode>
+void OrderBookImplementation<TreeNode>::matchSell(Order& incoming) {
 
     while (incoming.quantity > 0 && buyOrders != nullptr) {
 
@@ -203,7 +395,6 @@ void OrderBook::matchSell(Order& incoming) {
 
         Price bestPrice = level->data().price;
 
-        // Enforce limit price.
         if (incoming.price > 0 &&
             bestPrice < incoming.price) {
             break;
@@ -221,20 +412,39 @@ void OrderBook::matchSell(Order& incoming) {
         incoming.quantity -= filled;
         resting.quantity -= filled;
 
-        recordTrade(incoming, resting, filled, bestPrice
+        recordTrade(
+            incoming,
+            resting,
+            filled,
+            bestPrice
         );
 
         if (resting.quantity == 0) {
+
             std::string restingID = resting.id;
-            OrderLocation location = orderIndex.at(restingID);
+
+            OrderLocation location =
+                orderIndex.at(restingID);
+
             removeOrder(restingID, location);
         }
     }
 }
+
+
 // --------------------------------------------------
 // LIMIT ORDER
 // --------------------------------------------------
-Quantity OrderBook::submitLimit(const std::string& user, const std::string& id, Side side, Quantity quantity, Price price) {
+
+template <typename TreeNode>
+Quantity OrderBookImplementation<TreeNode>::submitLimit(
+    const std::string& user,
+    const std::string& id,
+    Side side,
+    Quantity quantity,
+    Price price
+) {
+
     if (usedIDs.count(id) ||
         quantity <= 0 ||
         price <= 0) {
@@ -242,6 +452,7 @@ Quantity OrderBook::submitLimit(const std::string& user, const std::string& id, 
     }
 
     usedIDs[id] = true;
+
     Order incoming {
         user,
         id,
@@ -249,36 +460,42 @@ Quantity OrderBook::submitLimit(const std::string& user, const std::string& id, 
         quantity,
         price
     };
+
     stats.ordersPlaced++;
-    addHistory(user, "PLACE " + id + (side == Side::BUY ? " BUY " : " SELL ") +
-                     std::to_string(quantity) + " " + formatPrice(price));
 
-    if (side == Side::BUY) {
+    addHistory(
+        user,
+        "PLACE " + id +
+        (side == Side::BUY ? " BUY " : " SELL ") +
+        std::to_string(quantity) + " " +
+        formatPrice(price)
+    );
+
+    if (side == Side::BUY)
         matchBuy(incoming);
-    }
-    else {
+    else
         matchSell(incoming);
-    }
 
-    // Rest any unfilled quantity.
-    if (incoming.quantity > 0) {
+    if (incoming.quantity > 0)
         restOrder(incoming);
-    }
 
     return incoming.quantity;
 }
+
 
 // --------------------------------------------------
 // MARKET ORDER
 // --------------------------------------------------
 
-Quantity OrderBook::submitMarket(const std::string& user, const std::string& id, Side side, Quantity quantity) {
-    if (usedIDs.count(id) || quantity <= 0) {
+
+template <typename TreeNode>
+Quantity OrderBookImplementation<TreeNode>::submitMarket(const std::string& user, const std::string& id, Side side, Quantity quantity) {
+
+    if (usedIDs.count(id) || quantity <= 0)
         return -1;
-    }
+
     usedIDs[id] = true;
 
-    // Price zero means no price restriction.
     Order incoming {
         user,
         id,
@@ -289,157 +506,337 @@ Quantity OrderBook::submitMarket(const std::string& user, const std::string& id,
 
     stats.ordersPlaced++;
 
-    addHistory(user, "PLACE " + id + (side == Side::BUY ? " BUY " : " SELL ") +
-                     std::to_string(quantity) + " MKT");
+    addHistory(
+        user,
+        "PLACE " + id +
+        (side == Side::BUY ? " BUY " : " SELL ") +
+        std::to_string(quantity) + " MKT"
+    );
 
-    if (side == Side::BUY) {
+    if (side == Side::BUY)
         matchBuy(incoming);
-    }
-    else {
+    else
         matchSell(incoming);
+
+    if (incoming.quantity > 0) {
+        addHistory(
+            user,
+            "UNFILLED " + id + " " +
+            std::to_string(incoming.quantity)
+        );
     }
 
-    // Market order leftovers are discarded.
-    if (incoming.quantity > 0) {
-        addHistory(user, "UNFILLED " + id + " " + std::to_string(incoming.quantity));
-    }
     return incoming.quantity;
 }
+
 
 // --------------------------------------------------
 // CANCEL ORDER
 // --------------------------------------------------
-Quantity OrderBook::cancelOrder(const std::string& id) {
+
+template <typename TreeNode>
+Quantity OrderBookImplementation<TreeNode>::cancelOrder(const std::string& id) {
+
     auto found = orderIndex.find(id);
 
-    if (found == orderIndex.end()) {
+    if (found == orderIndex.end())
         return -1;
-    }
 
     OrderLocation location = found->second;
+
     std::string user = location.position->user;
     Quantity remaining = location.position->quantity;
 
     removeOrder(id, location);
+
     stats.ordersCancelled++;
-    addHistory(user, "CANCEL " + id + " " + std::to_string(remaining));
+
+    addHistory(
+        user,
+        "CANCEL " + id + " " +
+        std::to_string(remaining)
+    );
 
     return remaining;
 }
 
+
 // --------------------------------------------------
-// BOOK DEPTH
-//
-// Returns the best N price levels on each side.
-// No sorting of the entire book is necessary.
+// GET BUY BOOK
 // --------------------------------------------------
-std::vector<PriceLevel> OrderBook::getBuyBook(int depth) const {
+
+template <typename TreeNode>
+std::vector<PriceLevel>
+OrderBookImplementation<TreeNode>::getBuyBook(int depth) const {
 
     std::vector<PriceLevel> result;
 
-    if (depth <= 0) return result;
+    if (depth <= 0)
+        return result;
 
-    inorder([&](const PriceLevelEntry& level) {
-        Quantity total = 0;
-        for (const auto& order : *level.orders) {
-            total += order.quantity;
-        }
-        result.push_back({
-            level.price,
-            total,
-            (int)level.orders->size()
-        });
-    }, buyOrders);
+    traverseTree(
+        [&](const PriceLevelEntry& level) {
+
+            Quantity total = 0;
+
+            for (const auto& order : *level.orders)
+                total += order.quantity;
+
+            result.push_back({
+                level.price,
+                total,
+                static_cast<int>(level.orders->size())
+            });
+
+        },
+        buyOrders,
+        &treeCounters
+    );
+
     std::reverse(result.begin(), result.end());
 
-    if ((int)result.size() > depth) {
+    if (static_cast<int>(result.size()) > depth)
         result.resize(depth);
-    }
 
     return result;
 }
-std::vector<PriceLevel> OrderBook::getSellBook(int depth) const {
+
+
+// --------------------------------------------------
+// GET SELL BOOK
+// --------------------------------------------------
+
+template <typename TreeNode>
+std::vector<PriceLevel>
+OrderBookImplementation<TreeNode>::getSellBook(int depth) const {
 
     std::vector<PriceLevel> result;
-    if (depth <= 0) return result;
-    inorder([&](const PriceLevelEntry& level) {
-        if ((int)result.size() >= depth) return;
-        Quantity total = 0;
-        for (const auto& order : *level.orders) {
-            total += order.quantity;
-        }
-        result.push_back({
-            level.price,
-            total,
-            (int)level.orders->size()
-        });
-    }, sellOrders);
 
-    if ((int)result.size() > depth) {
-        result.resize(depth);
-    }
+    if (depth <= 0)
+        return result;
+
+    traverseTree(
+        [&](const PriceLevelEntry& level) {
+
+            if (static_cast<int>(result.size()) >= depth)
+                return;
+
+            Quantity total = 0;
+
+            for (const auto& order : *level.orders)
+                total += order.quantity;
+
+            result.push_back({
+                level.price,
+                total,
+                static_cast<int>(level.orders->size())
+            });
+
+        },
+        sellOrders,
+        &treeCounters
+    );
 
     return result;
 }
+
+
 // --------------------------------------------------
 // USER HISTORY
 // --------------------------------------------------
-std::vector<HistoryEntry> OrderBook::getHistory(const std::string& user, int n) const {
+
+template <typename TreeNode>
+std::vector<HistoryEntry>
+OrderBookImplementation<TreeNode>::getHistory(const std::string& user, int n) const {
+
     std::vector<HistoryEntry> result;
 
     auto found = userHistory.find(user);
 
-    if (found == userHistory.end()) {
+    if (found == userHistory.end())
         return result;
-    }
 
     const auto& history = found->second;
 
     int start = 0;
 
-    if (n >= 0 && n < (int)history.size()) {
-        start = (int)history.size() - n;
-    }
+    if (n >= 0 && n < static_cast<int>(history.size()))
+        start = static_cast<int>(history.size()) - n;
 
-    for (int i = start; i < (int)history.size(); i++) {
+    for (int i = start; i < static_cast<int>(history.size()); i++)
         result.push_back(history[i]);
-    }
 
     return result;
 }
+
 
 // --------------------------------------------------
 // TRADE HISTORY
 // --------------------------------------------------
 
-const HistoryVector<Trade>& OrderBook::getTradeLog() const {
+template <typename TreeNode>
+const HistoryVector<Trade>&
+OrderBookImplementation<TreeNode>::getTradeLog() const {
     return tradeLog;
 }
+
 
 // --------------------------------------------------
 // STATISTICS
 // --------------------------------------------------
 
-Statistics OrderBook::getStatistics() const {
+template <typename TreeNode>
+Statistics
+OrderBookImplementation<TreeNode>::getStatistics() const {
     return stats;
 }
 
-void OrderBook::resetStatistics() {
+
+template <typename TreeNode>
+void OrderBookImplementation<TreeNode>::resetStatistics() {
     stats = Statistics{};
+    treeCounters.reset();
+}
+
+
+// --------------------------------------------------
+// TREE COUNTERS
+// --------------------------------------------------
+
+template <typename TreeNode>
+TreeCounters
+OrderBookImplementation<TreeNode>::getTreeCounters() const {
+    return treeCounters;
 }
 
 // --------------------------------------------------
 // CONTAINER SIZE HELPERS
 // --------------------------------------------------
 
+template <typename TreeNode>
+int OrderBookImplementation<TreeNode>::getBuyOrderCount() const {
+    return static_cast<int>(
+        countTree(buyOrders, nullptr)
+    );
+}
+
+
+template <typename TreeNode>
+int OrderBookImplementation<TreeNode>::getSellOrderCount() const {
+    return static_cast<int>(
+        countTree(sellOrders, nullptr)
+    );
+}
+
+
+template <typename TreeNode>
+int OrderBookImplementation<TreeNode>::getRestingOrderCount() const {
+    return static_cast<int>(orderIndex.size());
+}
+
+OrderBook::OrderBook(Implementation impl) {
+    if (impl == Implementation::MAIN) {
+        implementation_ =
+            std::make_unique<
+                OrderBookImplementation<
+                    avl_tree::binary_tree_node<PriceLevelEntry>
+                >
+            >();
+    }
+    else {
+        implementation_ =
+            std::make_unique<
+                OrderBookImplementation<
+                    ::binary_tree_node<PriceLevelEntry>
+                >
+            >();
+    }
+}
+
+// --------------------------------------------------
+// ORDERBOOK WRAPPER FUNCTIONS
+// --------------------------------------------------
+
+void OrderBook::setCommandNumber(long long n) {
+    implementation_->setCommandNumber(n);
+}
+
+Quantity OrderBook::submitLimit(
+    const std::string& user,
+    const std::string& id,
+    Side side,
+    Quantity quantity,
+    Price price
+) {
+    return implementation_->submitLimit(
+        user, id, side, quantity, price
+    );
+}
+
+Quantity OrderBook::submitMarket(
+    const std::string& user,
+    const std::string& id,
+    Side side,
+    Quantity quantity
+) {
+    return implementation_->submitMarket(
+        user, id, side, quantity
+    );
+}
+
+Quantity OrderBook::cancelOrder(const std::string& id) {
+    return implementation_->cancelOrder(id);
+}
+
+std::vector<PriceLevel> OrderBook::getBuyBook(int depth) const {
+    return implementation_->getBuyBook(depth);
+}
+
+std::vector<PriceLevel> OrderBook::getSellBook(int depth) const {
+    return implementation_->getSellBook(depth);
+}
+
+std::vector<HistoryEntry> OrderBook::getHistory(
+    const std::string& user,
+    int n
+) const {
+    return implementation_->getHistory(user, n);
+}
+
+const HistoryVector<Trade>& OrderBook::getTradeLog() const {
+    return implementation_->getTradeLog();
+}
+
+Statistics OrderBook::getStatistics() const {
+    return implementation_->getStatistics();
+}
+
+void OrderBook::resetStatistics() {
+    implementation_->resetStatistics();
+}
+
 int OrderBook::getBuyOrderCount() const {
-    return (int)tree_size(buyOrders);
+    return implementation_->getBuyOrderCount();
 }
 
 int OrderBook::getSellOrderCount() const {
-    return (int)tree_size(sellOrders);
+    return implementation_->getSellOrderCount();
 }
 
 int OrderBook::getRestingOrderCount() const {
-    return (int)orderIndex.size();
+    return implementation_->getRestingOrderCount();
 }
+
+TreeCounters OrderBook::getTreeCounters() const {
+    return implementation_->getTreeCounters();
+}
+
+// --------------------------------------------------
+// EXPLICIT TEMPLATE INSTANTIATIONS
+// --------------------------------------------------
+
+// MAIN: AVL implementation
+template class OrderBookImplementation<avl_tree::binary_tree_node<PriceLevelEntry>>;
+
+// ALT: Regular BST implementation
+template class OrderBookImplementation<::binary_tree_node<PriceLevelEntry>>;
