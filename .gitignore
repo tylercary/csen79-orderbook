@@ -1,3 +1,4 @@
 build*/
 w*_*.txt
 .DS_Store
+workloads/
