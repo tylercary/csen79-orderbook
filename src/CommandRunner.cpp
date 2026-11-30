@@ -40,7 +40,7 @@ long long parsePrice(const std::string& s) {
 
 }  // namespace
 
-CommandRunner::CommandRunner(std::ostream& out, bool quiet) : out_(out), quiet_(quiet) {}
+CommandRunner::CommandRunner(std::ostream& out, bool quiet, Implementation impl) : book_(impl), out_(out), quiet_(quiet), impl_(impl) {}
 
 void CommandRunner::print(const std::string& line) {
     if (!quiet_) out_ << line << '\n';
