@@ -106,7 +106,7 @@ void update_height(binary_tree_node<Item>* node) {
 
 // Right rotation (LL case)
 template <class Item>
-binary_tree_node<Item>* rotate_right(binary_tree_node<Item>* y) {
+binary_tree_node<Item>* rotate_right(binary_tree_node<Item>* y, TreeCounters* counters = nullptr) {
     binary_tree_node<Item>* x = y->left();
     binary_tree_node<Item>* T2 = x->right();
 
@@ -116,13 +116,15 @@ binary_tree_node<Item>* rotate_right(binary_tree_node<Item>* y) {
     update_height(y);
     update_height(x);
 
+    if (counters) counters->rotations++;
+
     return x;
 }
 
 
 // Left rotation (RR case)
 template <class Item>
-binary_tree_node<Item>* rotate_left(binary_tree_node<Item>* x) {
+binary_tree_node<Item>* rotate_left(binary_tree_node<Item>* x, TreeCounters* counters = nullptr) {
     binary_tree_node<Item>* y = x->right();
     binary_tree_node<Item>* T2 = y->left();
 
@@ -132,19 +134,17 @@ binary_tree_node<Item>* rotate_left(binary_tree_node<Item>* x) {
     update_height(x);
     update_height(y);
 
+    if (counters) counters->rotations++;
+
     return y;
 }
 
 
 // Balance the tree
 template <class Item>
-binary_tree_node<Item>* rebalance(
-    binary_tree_node<Item>* node,
-    TreeCounters* counters = nullptr
-) {
-    if (node == nullptr) {
+binary_tree_node<Item>* rebalance(binary_tree_node<Item>* node, TreeCounters* counters = nullptr) {
+    if (node == nullptr)
         return nullptr;
-    }
 
     update_height(node);
 
@@ -155,11 +155,11 @@ binary_tree_node<Item>* rebalance(
 
         // LR case
         if (get_balance(node->left()) < 0) {
-            node->left() = rotate_left(node->left());
+            node->left() = rotate_left(node->left(), counters);
         }
 
         // LL case
-        return rotate_right(node);
+        return rotate_right(node, counters);
     }
 
     // Right heavy
@@ -167,14 +167,12 @@ binary_tree_node<Item>* rebalance(
 
         // RL case
         if (get_balance(node->right()) > 0) {
-            node->right() = rotate_right(node->right());
+            node->right() = rotate_right(node->right(), counters);
         }
 
         // RR case
-        return rotate_left(node);
+        return rotate_left(node, counters);
     }
-
-    (void)counters;
 
     return node;
 }
@@ -218,10 +216,7 @@ binary_tree_node<Item>* avl_insert(
 
 // Find minimum node
 template <class Item>
-binary_tree_node<Item>* find_min(
-    binary_tree_node<Item>* node,
-    TreeCounters* counters = nullptr
-) {
+binary_tree_node<Item>* find_min(binary_tree_node<Item>* node, TreeCounters* counters = nullptr) {
     if (node == nullptr)
         return nullptr;
 
