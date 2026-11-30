@@ -8,11 +8,12 @@
 #include <vector>
 
 #include "team/OrderBook.h"
+#include "team/implementation.h"
 
 class CommandRunner {
 public:
     // quiet = true prints only STATS lines (for benchmarks).
-    CommandRunner(std::ostream& out, bool quiet = false);
+    CommandRunner(std::ostream& out, bool quiet, Implementation impl);
 
     // Handles one input line. Blank lines and # comments are skipped.
     void runLine(const std::string& line);
@@ -27,12 +28,13 @@ private:
     void handleHistory(const std::vector<std::string>& w);
     void handleStats();
 
-    void printNewTrades(std::size_t before);  // TRADE lines added since `before`
-    void print(const std::string& line);      // skipped in quiet mode
+    void printNewTrades(std::size_t before);
+    void print(const std::string& line);
 
     OrderBook book_;
     std::ostream& out_;
     bool quiet_;
+    Implementation impl_;
     long long commandNumber_ = 0;
 };
 
