@@ -1,3 +1,4 @@
+
 #ifndef ORDER_BOOK_H
 #define ORDER_BOOK_H
 
@@ -5,13 +6,16 @@
 #include <map>
 #include <list>
 #include <vector>
-#include <functional>
 #include <memory>
+#include <functional>
+
 #include "team/dyn_array.h"
 #include "team/bintree.h"
 #include "team/avltree.h"
+#include "team/TreeCounters.h"
+#include "team/implementation.h"
 
-using Price = long long;     // price in cents
+using Price = long long;
 using Quantity = long long;
 
 template <typename T>
@@ -59,7 +63,12 @@ struct PriceLevelEntry {
     Price price;
     std::shared_ptr<OrderList<Order>> orders;
 
-    PriceLevelEntry(Price p = 0,std::shared_ptr<OrderList<Order>> o = nullptr) : price(p), orders(o ? o : std::make_shared<OrderList<Order>>()) {}
+    PriceLevelEntry(
+        Price p = 0,
+        std::shared_ptr<OrderList<Order>> o = nullptr
+    )
+        : price(p),
+          orders(o ? o : std::make_shared<OrderList<Order>>()) {}
 
     bool operator<(const PriceLevelEntry& other) const {
         return price < other.price;
@@ -81,27 +90,62 @@ struct Statistics {
     long long ordersCancelled = 0;
 };
 
-
-// Formats cents as dollars with two decimals, e.g. 5020 -> "50.20".
 std::string formatPrice(Price cents);
 
-class OrderBook {
 
+// Common interface
+class OrderBookInterface {
+public:
+    virtual ~OrderBookInterface() = default;
+
+    virtual void setCommandNumber(long long n) = 0;
+
+    virtual Quantity submitLimit(
+        const std::string&, const std::string&,
+        Side, Quantity, Price
+    ) = 0;
+
+    virtual Quantity submitMarket(
+        const std::string&, const std::string&,
+        Side, Quantity
+    ) = 0;
+
+    virtual Quantity cancelOrder(const std::string&) = 0;
+
+    virtual std::vector<PriceLevel> getBuyBook(int) const = 0;
+    virtual std::vector<PriceLevel> getSellBook(int) const = 0;
+
+    virtual std::vector<HistoryEntry> getHistory(
+        const std::string&, int
+    ) const = 0;
+
+    virtual const HistoryVector<Trade>& getTradeLog() const = 0;
+
+    virtual Statistics getStatistics() const = 0;
+    virtual void resetStatistics() = 0;
+
+    virtual int getBuyOrderCount() const = 0;
+    virtual int getSellOrderCount() const = 0;
+    virtual int getRestingOrderCount() const = 0;
+
+    virtual TreeCounters getTreeCounters() const = 0;
+};
+
+
+// Templated implementation
+template <typename TreeNode>
+class OrderBookImplementation : public OrderBookInterface {
 private:
-
-    using PriceTree = binary_tree_node<PriceLevelEntry>;
+    using PriceTree = TreeNode;
 
     PriceTree* buyOrders = nullptr;
     PriceTree* sellOrders = nullptr;
+
     struct OrderLocation {
         bool isBuy;
         Price price;
         OrderList<Order>::iterator position;
     };
-    PriceLevelEntry* findPriceLevel(PriceTree* root, Price price);
-    PriceTree* findBestBuy();
-    PriceTree* findBestSell();
-    // void clearPriceLevels();
 
     IndexMap<std::string, OrderLocation> orderIndex;
     IndexMap<std::string, bool> usedIDs;
@@ -111,57 +155,101 @@ private:
     HistoryVector<Trade> tradeLog;
 
     Statistics stats;
+    mutable TreeCounters treeCounters;
+    long long commandNumber = 0;
 
-    long long commandNumber = 0;  // used to label HISTORY lines as #<n>
+    PriceLevelEntry* findPriceLevel(PriceTree*, Price);
 
-    void addHistory(const std::string& user, const std::string& description);
+    PriceTree* findBestBuy();
+    PriceTree* findBestSell();
 
-    void restOrder(Order order);
+    void addHistory(const std::string&, const std::string&);
+    void restOrder(Order);
+    void removeOrder(const std::string&, const OrderLocation&);
+    void recordTrade(const Order&, const Order&, Quantity, Price);
 
-    void removeOrder(const std::string& id, const OrderLocation& location);
-
-    void recordTrade(const Order& incoming, const Order& resting, Quantity quantity, Price price);
-
-    void matchBuy(Order& incoming);
-
-    void matchSell(Order& incoming);
+    void matchBuy(Order&);
+    void matchSell(Order&);
 
 public:
-    OrderBook() = default;
+    ~OrderBookImplementation();
+
+    void setCommandNumber(long long n) override;
+
+    Quantity submitLimit(
+        const std::string&, const std::string&,
+        Side, Quantity, Price
+    ) override;
+
+    Quantity submitMarket(
+        const std::string&, const std::string&,
+        Side, Quantity
+    ) override;
+
+    Quantity cancelOrder(const std::string&) override;
+
+    std::vector<PriceLevel> getBuyBook(int) const override;
+    std::vector<PriceLevel> getSellBook(int) const override;
+
+    std::vector<HistoryEntry> getHistory(
+        const std::string&, int = -1
+    ) const override;
+
+    const HistoryVector<Trade>& getTradeLog() const override;
+
+    Statistics getStatistics() const override;
+    void resetStatistics() override;
+
+    int getBuyOrderCount() const override;
+    int getSellOrderCount() const override;
+    int getRestingOrderCount() const override;
+
+    TreeCounters getTreeCounters() const override;
+};
+
+
+// Public OrderBook wrapper
+class OrderBook {
+private:
+    std::unique_ptr<OrderBookInterface> implementation_;
+
+public:
+    explicit OrderBook(Implementation impl = Implementation::MAIN);
+
     OrderBook(const OrderBook&) = delete;
     OrderBook& operator=(const OrderBook&) = delete;
-    ~OrderBook();
-    
-    // Set by the parser before each command, for HISTORY numbering.
+
+    ~OrderBook() = default;
+
     void setCommandNumber(long long n);
 
-    // Returns the quantity left resting on the book, or -1 if rejected.
-    Quantity submitLimit(const std::string& user, const std::string& id, Side side, Quantity quantity, Price price);
+    Quantity submitLimit(
+        const std::string&, const std::string&,
+        Side, Quantity, Price
+    );
 
-    // Returns the unfilled quantity (discarded), or -1 if rejected.
-    Quantity submitMarket(const std::string& user, const std::string& id, Side side, Quantity quantity);
+    Quantity submitMarket(
+        const std::string&, const std::string&,
+        Side, Quantity
+    );
 
-    // Returns the remaining quantity that was cancelled, or -1 if the order is not resting.
-    Quantity cancelOrder(const std::string& id);
+    Quantity cancelOrder(const std::string&);
 
-    std::vector<PriceLevel> getBuyBook(int depth) const;
+    std::vector<PriceLevel> getBuyBook(int) const;
+    std::vector<PriceLevel> getSellBook(int) const;
 
-    std::vector<PriceLevel> getSellBook(int depth) const;
-
-    std::vector<HistoryEntry> getHistory(const std::string& user, int n = -1) const;
+    std::vector<HistoryEntry> getHistory(const std::string&, int = -1) const;
 
     const HistoryVector<Trade>& getTradeLog() const;
 
     Statistics getStatistics() const;
-
     void resetStatistics();
 
     int getBuyOrderCount() const;
-
     int getSellOrderCount() const;
-
     int getRestingOrderCount() const;
 
+    TreeCounters getTreeCounters() const;
 };
 
 #endif
