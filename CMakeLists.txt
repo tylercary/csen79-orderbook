@@ -61,3 +61,6 @@ if(ORDER_LIST STREQUAL "queue")
   target_compile_definitions(app PRIVATE ORDER_LIST_QUEUE)
   target_compile_definitions(bench PRIVATE ORDER_LIST_QUEUE)
 endif()
+
+# DynArray vs std::vector on history-sized appends.
+add_executable(array_bench bench/array_bench.cpp)

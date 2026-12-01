@@ -1,0 +1,9 @@
+team,project,workload,impl,n,operation,runs,median_ns,ns_per_op,comparisons,visits,allocations,moves,extra,build_flags
+team,orderbook,history,dynarray,1000,append,5,9125,9.125,0,0,0,0,,Release -O2 sanitize=OFF counters=OFF
+team,orderbook,history,std_vector,1000,append,5,8459,8.459,0,0,0,0,,Release -O2 sanitize=OFF counters=OFF
+team,orderbook,history,dynarray,10000,append,5,97583,9.7583,0,0,0,0,,Release -O2 sanitize=OFF counters=OFF
+team,orderbook,history,std_vector,10000,append,5,90292,9.0292,0,0,0,0,,Release -O2 sanitize=OFF counters=OFF
+team,orderbook,history,dynarray,100000,append,5,835417,8.35417,0,0,0,0,,Release -O2 sanitize=OFF counters=OFF
+team,orderbook,history,std_vector,100000,append,5,1.401e+06,14.01,0,0,0,0,,Release -O2 sanitize=OFF counters=OFF
+team,orderbook,history,dynarray,1000000,append,5,6.00508e+06,6.00508,0,0,0,0,,Release -O2 sanitize=OFF counters=OFF
+team,orderbook,history,std_vector,1000000,append,5,4.74179e+06,4.74179,0,0,0,0,,Release -O2 sanitize=OFF counters=OFF
