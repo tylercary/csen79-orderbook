@@ -1,0 +1,17 @@
+# Demo: a big buy order sweeps three price levels, then a cancel.
+# Sellers at three prices
+SELL alice 1 100 50.10
+SELL bob 2 200 50.20
+SELL carol 3 150 50.20
+SELL dave 4 300 50.40
+# A buyer waiting below
+BUY erin 5 100 49.90
+BOOK
+# Gina buys 500, paying at most 50.30
+BUY gina 6 500 50.30
+BOOK
+# Erin cancels her order
+CANCEL 5
+BOOK
+HISTORY gina
+STATS
